@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Plus, Home, Building2, Edit2, Trash2, Share2, X, Filter, MapPin, Maximize2, Phone, Bed, Heart, LayoutGrid, ChevronLeft, Star, Bath, FileText, Video, Ruler, Loader2, AlertCircle, LogOut } from 'lucide-react';
+import { Search, Plus, Home, Building2, Edit2, Trash2, Share2, X, Filter, MapPin, Maximize2, Phone, Bed, Heart, LayoutGrid, ChevronLeft, Star, Bath, FileText, Video, Ruler, Loader2, AlertCircle, LogOut, Menu } from 'lucide-react';
 import { 
   fetchProperties, 
   createProperty, 
@@ -159,6 +159,7 @@ const PropertyManager = () => {
   const [filterType, setFilterType] = useState('all');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   
   // Loading states
   const [loading, setLoading] = useState(true);
@@ -703,9 +704,38 @@ const PropertyManager = () => {
   }
 
   return (
-    <div className="flex h-screen bg-gray-50">
+    <div className="flex h-screen bg-gray-50 overflow-hidden">
+      {/* Mobile Menu Button */}
+      <button
+        onClick={() => setSidebarOpen(true)}
+        className="lg:hidden fixed top-4 left-4 z-40 p-2 bg-white rounded-lg shadow-lg border border-gray-200"
+      >
+        <Menu className="w-6 h-6 text-gray-700" />
+      </button>
+
+      {/* Overlay for mobile */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black bg-opacity-50 z-40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
-      <div className="w-64 bg-white border-r border-gray-200 flex flex-col">
+      <div className={`
+        fixed lg:static inset-y-0 left-0 z-50
+        w-64 bg-white border-r border-gray-200 flex flex-col
+        transform transition-transform duration-300 ease-in-out
+        ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+      `}>
+        {/* Close button for mobile */}
+        <button
+          onClick={() => setSidebarOpen(false)}
+          className="lg:hidden absolute top-4 right-4 p-2 hover:bg-gray-100 rounded-lg"
+        >
+          <X className="w-5 h-5 text-gray-600" />
+        </button>
+
         <div className="p-6 border-b border-gray-200">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-emerald-500 rounded-xl flex items-center justify-center">
@@ -718,11 +748,14 @@ const PropertyManager = () => {
           </div>
         </div>
 
-        <div className="flex-1 p-4">
+        <div className="flex-1 p-4 overflow-y-auto">
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 px-3">Management</p>
           <nav className="space-y-1">
             <button
-              onClick={() => setCurrentView('properties')}
+              onClick={() => {
+                setCurrentView('properties');
+                setSidebarOpen(false); // Close on mobile after click
+              }}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
                 currentView === 'properties' ? 'bg-emerald-50 text-emerald-600' : 'text-gray-600 hover:bg-gray-50'
               }`}
@@ -734,6 +767,7 @@ const PropertyManager = () => {
               onClick={() => {
                 resetForm();
                 setShowAddModal(true);
+                setSidebarOpen(false); // Close on mobile after click
               }}
               className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors"
             >
@@ -741,7 +775,10 @@ const PropertyManager = () => {
               <span className="font-medium">Add Property</span>
             </button>
             <button
-              onClick={() => setCurrentView('dashboard')}
+              onClick={() => {
+                setCurrentView('dashboard');
+                setSidebarOpen(false); // Close on mobile after click
+              }}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
                 currentView === 'dashboard' ? 'bg-emerald-50 text-emerald-600' : 'text-gray-600 hover:bg-gray-50'
               }`}
@@ -778,9 +815,9 @@ const PropertyManager = () => {
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto pt-16 lg:pt-0">
         {currentView === 'properties' && (
-          <div className="p-8">
+          <div className="p-4 lg:p-8">
             {/* Filters */}
             <div className="bg-white rounded-lg shadow-sm p-6 mb-6">
               <div className="flex items-center gap-4 flex-wrap">
