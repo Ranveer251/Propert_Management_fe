@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Plus, Home, Building2, Edit2, Trash2, Share2, X, Filter, MapPin, Maximize2, Phone, IndianRupee, Bed, Heart, LayoutGrid, ChevronLeft, Star, Bath, Car, Wifi, Tv, Wind, Droplets, FileText, Video, Ruler } from 'lucide-react';
+import { Search, Plus, Home, Building2, Edit2, Trash2, Share2, X, Filter, MapPin, Maximize2, Phone, Bed, Heart, LayoutGrid, ChevronLeft, Star, Bath, FileText, Video, Ruler, Loader2, AlertCircle, LogOut } from 'lucide-react';
+import { 
+  fetchProperties, 
+  createProperty, 
+  updateProperty, 
+  deleteProperty,
+  uploadAllFiles,
+  logout
+} from './services/apiClient';
 
 const PROPERTY_TYPES = {
   residential: ['Villa', 'Standalone House', 'Flat', 'Apartment', 'Penthouse', 'Studio'],
@@ -64,7 +72,7 @@ const formatPriceDisplay = (value) => {
   }
 };
 
-// Smart search parser
+// Smart search parser (same as before)
 const parseSmartSearch = (query) => {
   if (!query) return null;
   
@@ -72,23 +80,14 @@ const parseSmartSearch = (query) => {
   const filters = {};
   
   const typeMap = {
-    'villa': 'Villa',
-    'villas': 'Villa',
-    'house': 'Standalone House',
-    'houses': 'Standalone House',
-    'flat': 'Flat',
-    'flats': 'Flat',
-    'apartment': 'Apartment',
-    'apartments': 'Apartment',
-    'penthouse': 'Penthouse',
-    'studio': 'Studio',
-    'office': 'Office Space',
-    'shop': 'Shop',
-    'shops': 'Shop',
-    'warehouse': 'Warehouse',
-    'restaurant': 'Restaurant',
-    'plot': 'Residential Plot',
-    'plots': 'Residential Plot',
+    'villa': 'Villa', 'villas': 'Villa',
+    'house': 'Standalone House', 'houses': 'Standalone House',
+    'flat': 'Flat', 'flats': 'Flat',
+    'apartment': 'Apartment', 'apartments': 'Apartment',
+    'penthouse': 'Penthouse', 'studio': 'Studio',
+    'office': 'Office Space', 'shop': 'Shop', 'shops': 'Shop',
+    'warehouse': 'Warehouse', 'restaurant': 'Restaurant',
+    'plot': 'Residential Plot', 'plots': 'Residential Plot',
     'land': 'Residential Plot'
   };
   
@@ -100,44 +99,17 @@ const parseSmartSearch = (query) => {
   }
   
   const bhkMatch = q.match(/(\d+)\s*bhk/i);
-  if (bhkMatch) {
-    filters.bhk = `${bhkMatch[1]} BHK`;
-  } else if (q.includes('studio')) {
-    filters.bhk = 'Studio';
-  }
+  if (bhkMatch) filters.bhk = `${bhkMatch[1]} BHK`;
+  else if (q.includes('studio')) filters.bhk = 'Studio';
   
   const locationMatch = q.match(/(?:in|near|at)\s+([a-z\s]+?)(?:\s+(?:with|under|above|below|for)|$)/i);
-  if (locationMatch) {
-    filters.location = locationMatch[1].trim();
-  } else {
-    const hasOtherFilters = /bhk|cr|crore|lakh|lac|villa|flat|house|apartment|shop|plot|sqft|sq ft|with/i.test(q);
-    if (!hasOtherFilters && q.length > 2) {
-      filters.location = q;
-    }
-  }
+  if (locationMatch) filters.location = locationMatch[1].trim();
   
   const priceUnderMatch = q.match(/(?:under|below|less than|upto)\s+([\d.]+\s*(?:cr|crore|lakh|lac|k)?)/i);
-  if (priceUnderMatch) {
-    filters.maxPrice = parsePriceToValue(priceUnderMatch[1]);
-  }
+  if (priceUnderMatch) filters.maxPrice = parsePriceToValue(priceUnderMatch[1]);
   
   const priceAboveMatch = q.match(/(?:above|over|more than|from)\s+([\d.]+\s*(?:cr|crore|lakh|lac|k)?)/i);
-  if (priceAboveMatch) {
-    filters.minPrice = parsePriceToValue(priceAboveMatch[1]);
-  }
-  
-  const areaMatch = q.match(/(\d+)\s*(?:sq\s*ft|sqft|square\s*feet)/i);
-  if (areaMatch) {
-    filters.area = parseInt(areaMatch[1]);
-  }
-  
-  const amenityKeywords = ['pool', 'gym', 'parking', 'garden', 'security', 'elevator', 'wifi'];
-  filters.amenities = [];
-  amenityKeywords.forEach(amenity => {
-    if (q.includes(amenity)) {
-      filters.amenities.push(amenity.charAt(0).toUpperCase() + amenity.slice(1));
-    }
-  });
+  if (priceAboveMatch) filters.minPrice = parsePriceToValue(priceAboveMatch[1]);
   
   return Object.keys(filters).length > 0 ? filters : null;
 };
@@ -157,39 +129,20 @@ const applySmartFilters = (properties, searchQuery) => {
   let filtered = [...properties];
   
   if (smartFilters.subType) {
-    filtered = filtered.filter(prop => prop.subType === smartFilters.subType);
+    filtered = filtered.filter(prop => prop.sub_type === smartFilters.subType);
   }
-  
   if (smartFilters.bhk) {
-    filtered = filtered.filter(prop => prop.bhkType === smartFilters.bhk);
+    filtered = filtered.filter(prop => prop.bhk_type === smartFilters.bhk);
   }
-  
   if (smartFilters.location) {
     const loc = smartFilters.location.toLowerCase();
-    filtered = filtered.filter(prop => {
-      const propLocation = prop.location.toLowerCase();
-      return propLocation.includes(loc);
-    });
+    filtered = filtered.filter(prop => prop.location.toLowerCase().includes(loc));
   }
-  
   if (smartFilters.minPrice) {
-    filtered = filtered.filter(prop => prop.priceValue >= smartFilters.minPrice);
+    filtered = filtered.filter(prop => prop.price_value >= smartFilters.minPrice);
   }
   if (smartFilters.maxPrice) {
-    filtered = filtered.filter(prop => prop.priceValue <= smartFilters.maxPrice);
-  }
-  
-  if (smartFilters.area) {
-    filtered = filtered.filter(prop => {
-      const propArea = parseInt(prop.area);
-      return propArea >= smartFilters.area * 0.9 && propArea <= smartFilters.area * 1.1;
-    });
-  }
-  
-  if (smartFilters.amenities && smartFilters.amenities.length > 0) {
-    filtered = filtered.filter(prop => 
-      prop.amenities && smartFilters.amenities.some(am => prop.amenities.includes(am))
-    );
+    filtered = filtered.filter(prop => prop.price_value <= smartFilters.maxPrice);
   }
   
   return filtered;
@@ -206,66 +159,53 @@ const PropertyManager = () => {
   const [filterType, setFilterType] = useState('all');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
-  const [uploading, setUploading] = useState(false);
   
-  // NEW: WhatsApp share options state
+  // Loading states
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState({ type: '', current: 0, total: 0 });
+  const [error, setError] = useState(null);
+  
+  // WhatsApp share options state
   const [showShareModal, setShowShareModal] = useState(false);
   const [propertyToShare, setPropertyToShare] = useState(null);
   const [shareOptions, setShareOptions] = useState({
-    name: true,
-    location: true,
-    type: true,
-    bhk: true,
-    bathrooms: true,
-    area: true,
-    dimensions: true,
-    price: true,
-    status: true,
-    description: true,
-    amenities: true,
-    images: true,
-    videos: true,
-    pdfs: true,
-    agents: true,
-    owner: true
+    name: true, location: true, type: true, bhk: true, bathrooms: true,
+    area: true, dimensions: true, price: true, status: true, description: true,
+    amenities: true, images: true, videos: true, pdfs: true, agents: true, owner: true
   });
 
   const [formData, setFormData] = useState({
-    name: '',
-    type: 'residential',
-    subType: '',
-    bhkType: '',
-    bathrooms: '',
-    location: '',
-    mapsLink: '',
-    area: '',
-    areaUnit: '',
-    areaValue: '',
-    areaDisplay: '',
-    // NEW: Dimensions
-    dimensions: {
-      length: '',
-      width: '',
-      height: '',
-      unit: 'feet'
-    },
-    priceValue: 0,
-    priceDisplay: '',
-    description: '',
-    contact: '',
-    email: '',
-    images: [],
-    // NEW: Videos and PDFs
-    videos: [],
-    pdfs: [],
-    featured: false,
-    status: 'available',
-    amenities: []
+    name: '', type: 'residential', subType: '', bhkType: '', bathrooms: '',
+    location: '', mapsLink: '', area: '', areaUnit: '', areaValue: '', areaDisplay: '',
+    dimensions: { length: '', width: '', height: '', unit: 'feet' },
+    priceValue: 0, priceDisplay: '', description: '',
+    primaryAgent: { name: '', phone: '', whatsapp: '' },
+    subAgents: [],
+    owner: { name: '', phone: '', whatsapp: '' },
+    email: '', images: [], videos: [], pdfs: [],
+    featured: false, status: 'available', amenities: []
   });
 
+  // Load properties on mount
   useEffect(() => {
-    setFilteredProperties(properties);
+    loadProperties();
   }, []);
+
+  const loadProperties = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await fetchProperties();
+      setProperties(data);
+      setFilteredProperties(data);
+    } catch (err) {
+      console.error('Error loading properties:', err);
+      setError('Failed to load properties. Please check your internet connection.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     let filtered = [...properties];
@@ -280,12 +220,12 @@ const PropertyManager = () => {
 
     if (minPrice) {
       const minVal = parsePriceToValue(minPrice);
-      filtered = filtered.filter(prop => prop.priceValue >= minVal);
+      filtered = filtered.filter(prop => prop.price_value >= minVal);
     }
 
     if (maxPrice) {
       const maxVal = parsePriceToValue(maxPrice);
-      filtered = filtered.filter(prop => prop.priceValue <= maxVal);
+      filtered = filtered.filter(prop => prop.price_value <= maxVal);
     }
 
     setFilteredProperties(filtered);
@@ -293,43 +233,15 @@ const PropertyManager = () => {
 
   const resetForm = () => {
     setFormData({
-      name: '',
-      type: 'residential',
-      subType: '',
-      bhkType: '',
-      bathrooms: '',
-      location: '',
-      area: '',
-      areaUnit: '',
-      areaValue: '',
-      areaDisplay: '',
-      dimensions: {
-        length: '',
-        width: '',
-        height: '',
-        unit: 'feet'
-      },
-      priceValue: 0,
-      priceDisplay: '',
-      description: '',
-      primaryAgent: {
-        name: '',
-        phone: '',
-        whatsapp: ''
-      },
+      name: '', type: 'residential', subType: '', bhkType: '', bathrooms: '',
+      location: '', area: '', areaUnit: '', areaValue: '', areaDisplay: '',
+      dimensions: { length: '', width: '', height: '', unit: 'feet' },
+      priceValue: 0, priceDisplay: '', description: '',
+      primaryAgent: { name: '', phone: '', whatsapp: '' },
       subAgents: [],
-      owner: {
-        name: '',
-        phone: '',
-        whatsapp: ''
-      },
-      email: '',
-      images: [],
-      videos: [],
-      pdfs: [],
-      featured: false,
-      status: 'available',
-      amenities: []
+      owner: { name: '', phone: '', whatsapp: '' },
+      email: '', images: [], videos: [], pdfs: [],
+      featured: false, status: 'available', amenities: []
     });
     setEditingProperty(null);
   };
@@ -366,24 +278,17 @@ const PropertyManager = () => {
     }));
   };
 
-  // NEW: Handle agent/owner changes
   const handlePrimaryAgentChange = (field, value) => {
     setFormData(prev => ({
       ...prev,
-      primaryAgent: {
-        ...prev.primaryAgent,
-        [field]: value
-      }
+      primaryAgent: { ...prev.primaryAgent, [field]: value }
     }));
   };
 
   const handleOwnerChange = (field, value) => {
     setFormData(prev => ({
       ...prev,
-      owner: {
-        ...prev.owner,
-        [field]: value
-      }
+      owner: { ...prev.owner, [field]: value }
     }));
   };
 
@@ -409,83 +314,44 @@ const PropertyManager = () => {
       )
     }));
   };
-  // NEW: Handle dimension changes
+
   const handleDimensionChange = (field, value) => {
     setFormData(prev => ({
       ...prev,
-      dimensions: {
-        ...prev.dimensions,
-        [field]: value
-      }
+      dimensions: { ...prev.dimensions, [field]: value }
     }));
   };
 
-  // Removed ImgBB upload functionality
-
   const handleImageUpload = (e) => {
     const files = Array.from(e.target.files);
-    const readers = files.map(file => {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result);
-        reader.readAsDataURL(file);
-      });
-    });
-
-    Promise.all(readers).then(images => {
-      setFormData(prev => ({
-        ...prev,
-        images: [...prev.images, ...images]
-      }));
+    
+    // Convert to base64 for preview (backend will handle compression)
+    files.forEach(file => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setFormData(prev => ({
+          ...prev,
+          images: [...prev.images, reader.result]
+        }));
+      };
+      reader.readAsDataURL(file);
     });
   };
 
-  // NEW: Handle video upload
   const handleVideoUpload = (e) => {
     const files = Array.from(e.target.files);
-    const readers = files.map(file => {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve({
-          data: reader.result,
-          name: file.name,
-          type: file.type,
-          size: file.size
-        });
-        reader.readAsDataURL(file);
-      });
-    });
-
-    Promise.all(readers).then(videos => {
-      setFormData(prev => ({
-        ...prev,
-        videos: [...prev.videos, ...videos]
-      }));
-    });
+    setFormData(prev => ({
+      ...prev,
+      videos: [...prev.videos, ...files]
+    }));
   };
 
-  // NEW: Handle PDF upload
   const handlePDFUpload = (e) => {
     const files = Array.from(e.target.files);
-    const readers = files.map(file => {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve({
-          data: reader.result,
-          name: file.name,
-          type: file.type,
-          size: file.size
-        });
-        reader.readAsDataURL(file);
-      });
-    });
-
-    Promise.all(readers).then(pdfs => {
-      setFormData(prev => ({
-        ...prev,
-        pdfs: [...prev.pdfs, ...pdfs]
-      }));
-    });
+    setFormData(prev => ({
+      ...prev,
+      pdfs: [...prev.pdfs, ...files]
+    }));
   };
 
   const removeImage = (index) => {
@@ -495,7 +361,6 @@ const PropertyManager = () => {
     }));
   };
 
-  // NEW: Remove video
   const removeVideo = (index) => {
     setFormData(prev => ({
       ...prev,
@@ -503,7 +368,6 @@ const PropertyManager = () => {
     }));
   };
 
-  // NEW: Remove PDF
   const removePDF = (index) => {
     setFormData(prev => ({
       ...prev,
@@ -520,147 +384,216 @@ const PropertyManager = () => {
     }));
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!formData.name || !formData.subType || !formData.location || 
         !formData.area || !formData.price || !formData.description) {
       alert('Please fill in all required fields');
       return;
     }
     
-    // Validate at least one contact
-    const hasContact = formData.primaryAgent.phone || formData.primaryAgent.whatsapp || 
-                       formData.owner.phone || formData.owner.whatsapp;
-    if (!hasContact) {
-      alert('Please provide at least one contact (agent or owner phone/WhatsApp)');
-      return;
-    }
-    
-    // Create a clean property object with all fields properly initialized
-    const propertyData = {
-      ...formData,
-      dimensions: formData.dimensions || { length: '', width: '', height: '', unit: 'feet' },
-      primaryAgent: formData.primaryAgent || { name: '', phone: '', whatsapp: '' },
-      subAgents: formData.subAgents || [],
-      owner: formData.owner || { name: '', phone: '', whatsapp: '' },
-      images: formData.images || [],
-      videos: formData.videos || [],
-      pdfs: formData.pdfs || [],
-      amenities: formData.amenities || []
-    };
-    
-    if (editingProperty) {
-      setProperties(prev => prev.map(p => 
-        p.id === editingProperty.id ? { ...propertyData, id: p.id } : p
-      ));
-    } else {
-      setProperties(prev => [...prev, { ...propertyData, id: Date.now() }]);
-    }
+    try {
+      setUploading(true);
+      setError(null);
+      
+      // Separate existing files from new files
+      const existingImages = formData.images.filter(img => 
+        typeof img === 'object' && img.url // Existing files have {url, fileName, size}
+      );
+      const newImages = formData.images.filter(img => 
+        typeof img === 'string' && img.startsWith('data:') // New files are base64 strings
+      );
+      
+      const existingVideos = formData.videos.filter(vid => 
+        typeof vid === 'object' && vid.url
+      );
+      const newVideos = formData.videos.filter(vid => 
+        vid instanceof File // New videos are File objects
+      );
+      
+      const existingPDFs = formData.pdfs.filter(pdf => 
+        typeof pdf === 'object' && pdf.url
+      );
+      const newPDFs = formData.pdfs.filter(pdf => 
+        pdf instanceof File // New PDFs are File objects
+      );
+      
+      console.log('Existing files:', { 
+        images: existingImages.length, 
+        videos: existingVideos.length, 
+        pdfs: existingPDFs.length 
+      });
+      console.log('New files:', { 
+        images: newImages.length, 
+        videos: newVideos.length, 
+        pdfs: newPDFs.length 
+      });
+      
+      // Step 1: Create/Update property with existing files
+      const propertyData = {
+        name: formData.name,
+        type: formData.type,
+        subType: formData.subType,
+        bhkType: formData.bhkType,
+        bathrooms: formData.bathrooms,
+        location: formData.location,
+        area: formData.area,
+        areaUnit: formData.areaUnit,
+        areaValue: formData.areaValue,
+        areaDisplay: formData.areaDisplay,
+        dimensions: formData.dimensions,
+        price: formData.price,
+        priceValue: formData.priceValue,
+        priceDisplay: formData.priceDisplay,
+        description: formData.description,
+        primaryAgent: formData.primaryAgent,
+        subAgents: formData.subAgents,
+        owner: formData.owner,
+        email: formData.email,
+        featured: formData.featured,
+        status: formData.status,
+        amenities: formData.amenities,
+        images: existingImages,
+        videos: existingVideos,
+        pdfs: existingPDFs
+      };
 
-    setShowAddModal(false);
-    resetForm();
+      let savedProperty;
+      if (editingProperty) {
+        savedProperty = await updateProperty(editingProperty.id, propertyData);
+      } else {
+        savedProperty = await createProperty(propertyData);
+      }
+
+      // Step 2: Upload new files if any
+      const hasNewFiles = newImages.length > 0 || newVideos.length > 0 || newPDFs.length > 0;
+      
+      if (hasNewFiles) {
+        console.log('Uploading new files...');
+        
+        const uploadedFiles = await uploadAllFiles(
+          {
+            images: newImages,
+            videos: newVideos,
+            pdfs: newPDFs
+          },
+          savedProperty.id,
+          (progress) => setUploadProgress(progress)
+        );
+        
+        // Step 3: Merge existing files with newly uploaded files
+        const updatedPropertyData = {
+          ...propertyData,
+          images: [...existingImages, ...uploadedFiles.images],
+          videos: [...existingVideos, ...uploadedFiles.videos],
+          pdfs: [...existingPDFs, ...uploadedFiles.pdfs]
+        };
+        
+        savedProperty = await updateProperty(savedProperty.id, updatedPropertyData);
+        console.log('Property updated with new files');
+      } else {
+        console.log('No new files to upload, property saved with existing files');
+      }
+
+      // Reload properties
+      await loadProperties();
+      
+      setShowAddModal(false);
+      resetForm();
+      alert('Property saved successfully!');
+    } catch (err) {
+      console.error('Error saving property:', err);
+      setError('Failed to save property. Please try again.');
+      alert(`Failed to save property: ${err.message}`);
+    } finally {
+      setUploading(false);
+      setUploadProgress({ type: '', current: 0, total: 0 });
+    }
   };
 
   const handleEdit = (property) => {
     setEditingProperty(property);
-    // Ensure all fields have default values to avoid undefined
+
+    // Load existing files as objects (not base64)
+    const existingImages = property.images || [];
+    const existingVideos = property.videos || [];
+    const existingPDFs = property.pdfs || [];
+
     setFormData({
       ...property,
-      dimensions: property.dimensions || {
-        length: '',
-        width: '',
-        height: '',
-        unit: 'feet'
-      },
-      primaryAgent: property.primaryAgent || {
-        name: '',
-        phone: '',
-        whatsapp: ''
-      },
-      subAgents: property.subAgents || [],
-      owner: property.owner || {
-        name: '',
-        phone: '',
-        whatsapp: ''
-      },
-      images: property.images || [],
-      videos: property.videos || [],
-      pdfs: property.pdfs || [],
+      dimensions: property.dimensions || { length: '', width: '', height: '', unit: 'feet' },
+      primaryAgent: property.primary_agent || { name: '', phone: '', whatsapp: '' },
+      subAgents: property.sub_agents || [],
+      owner: property.owner || { name: '', phone: '', whatsapp: '' },
+      images: existingImages,
+      videos: existingVideos,
+      pdfs: existingPDFs,
       amenities: property.amenities || [],
       name: property.name || '',
       type: property.type || 'residential',
-      subType: property.subType || '',
-      bhkType: property.bhkType || '',
+      subType: property.sub_type || '',
+      bhkType: property.bhk_type || '',
       bathrooms: property.bathrooms || '',
       location: property.location || '',
-      mapsLink: property.mapsLink || '',
+      mapsLink: property.maps_link || '',
       area: property.area || '',
-      areaUnit: property.areaUnit || '',
-      areaValue: property.areaValue || '',
-      areaDisplay: property.areaDisplay || '',
+      areaUnit: property.area_unit || '',
+      areaValue: property.area_value || '',
+      areaDisplay: property.area_display || '',
       price: property.price || '',
-      priceValue: property.priceValue || 0,
-      priceDisplay: property.priceDisplay || '',
+      priceValue: property.price_value || 0,
+      priceDisplay: property.price_display || '',
       description: property.description || '',
       email: property.email || '',
       featured: property.featured || false,
       status: property.status || 'available'
     });
+
     setShowAddModal(true);
     setCurrentView('properties');
   };
 
-  const handleDelete = (id) => {
-    if (window.confirm('Are you sure you want to delete this property?')) {
-      setProperties(prev => prev.filter(p => p.id !== id));
+  const handleDelete = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this property?')) return;
+    
+    try {
+      setLoading(true);
+      await deleteProperty(id);
+      await loadProperties();
       handleBackToProperties();
+      alert('Property deleted successfully!');
+    } catch (err) {
+      console.error('Error deleting property:', err);
+      alert('Failed to delete property. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  // NEW: Open share modal with options
   const openShareModal = (property) => {
     setPropertyToShare(property);
     setShowShareModal(true);
   };
 
   const toggleShareOption = (option) => {
-    setShareOptions(prev => ({
-      ...prev,
-      [option]: !prev[option]
-    }));
+    setShareOptions(prev => ({ ...prev, [option]: !prev[option] }));
   };
 
   const shareToWhatsApp = async () => {
     if (!propertyToShare) return;
     
-    setUploading(true);
     const property = propertyToShare;
-    
     let message = '';
     
-    if (shareOptions.name) {
-      message += `🏠 *${property.name}*\n\n`;
-    }
-    
-    if (shareOptions.location) {
-      message += `📍 *Location:* ${property.location}\n`;
-    }
-    
-    if (shareOptions.type) {
-      message += `🗝️ *Type:* ${property.type.charAt(0).toUpperCase() + property.type.slice(1)} - ${property.subType}`;
-    }
-    
-    if (shareOptions.bhk && property.bhkType) {
-      message += `\n🏠 *Configuration:* ${property.bhkType}`;
-    }
-    
-    if (shareOptions.bathrooms && property.bathrooms) {
-      message += `\n🚿 *Bathrooms:* ${property.bathrooms}`;
-    }
+    if (shareOptions.name) message += `🏠 *${property.name}*\n\n`;
+    if (shareOptions.location) message += `📍 *Location:* ${property.location}\n`;
+    if (shareOptions.type) message += `🗝️ *Type:* ${property.type.charAt(0).toUpperCase() + property.type.slice(1)} - ${property.sub_type}`;
+    if (shareOptions.bhk && property.bhk_type) message += `\n🏠 *Configuration:* ${property.bhk_type}`;
+    if (shareOptions.bathrooms && property.bathrooms) message += `\n🚿 *Bathrooms:* ${property.bathrooms}`;
     
     message += '\n';
     
     if (shareOptions.area) {
-      const areaInfo = property.areaDisplay || `${property.area} sq ft`;
+      const areaInfo = property.area_display || `${property.area} sq ft`;
       message += `📏 *Area:* ${areaInfo}\n`;
     }
     
@@ -669,51 +602,29 @@ const PropertyManager = () => {
       if (property.dimensions.length) dims.push(`L: ${property.dimensions.length}`);
       if (property.dimensions.width) dims.push(`W: ${property.dimensions.width}`);
       if (property.dimensions.height) dims.push(`H: ${property.dimensions.height}`);
-      if (dims.length > 0) {
-        message += `📐 *Dimensions:* ${dims.join(' × ')} ${property.dimensions.unit}\n`;
-      }
+      if (dims.length > 0) message += `📐 *Dimensions:* ${dims.join(' × ')} ${property.dimensions.unit}\n`;
     }
     
-    if (shareOptions.price) {
-      message += `💰 *Price:* ${property.priceDisplay}\n`;
-    }
-    
-    if (shareOptions.status) {
-      message += `📊 *Status:* ${property.status.charAt(0).toUpperCase() + property.status.slice(1)}\n`;
-    }
-    
-    if (shareOptions.description) {
-      message += `\n📝 *Description:*\n${property.description}`;
-    }
-    
-    if (shareOptions.amenities && property.amenities?.length > 0) {
-      message += `\n\n✨ *Amenities:* ${property.amenities.join(', ')}`;
-    }
-    
-    if (shareOptions.images && property.images?.length > 0) {
-      message += `\n\n📸 *Images:* ${property.images.length} photo(s) available`;
-    }
-    
-    if (shareOptions.videos && property.videos?.length > 0) {
-      message += `\n🎥 *Videos:* ${property.videos.length} video(s) available`;
-    }
-    
-    if (shareOptions.pdfs && property.pdfs?.length > 0) {
-      message += `\n📄 *Documents:* ${property.pdfs.length} PDF(s) available`;
-    }
+    if (shareOptions.price) message += `💰 *Price:* ${property.price_display}\n`;
+    if (shareOptions.status) message += `📊 *Status:* ${property.status.charAt(0).toUpperCase() + property.status.slice(1)}\n`;
+    if (shareOptions.description) message += `\n📝 *Description:*\n${property.description}`;
+    if (shareOptions.amenities && property.amenities?.length > 0) message += `\n\n✨ *Amenities:* ${property.amenities.join(', ')}`;
+    if (shareOptions.images && property.images?.length > 0) message += `\n\n📸 *Images:* ${property.images.length} photo(s) available`;
+    if (shareOptions.videos && property.videos?.length > 0) message += `\n🎥 *Videos:* ${property.videos.length} video(s) available`;
+    if (shareOptions.pdfs && property.pdfs?.length > 0) message += `\n📄 *Documents:* ${property.pdfs.length} PDF(s) available`;
     
     if (shareOptions.agents || shareOptions.owner) {
       message += '\n\n';
       
-      if (shareOptions.agents && property.primaryAgent && (property.primaryAgent.name || property.primaryAgent.phone || property.primaryAgent.whatsapp)) {
+      if (shareOptions.agents && property.primary_agent && (property.primary_agent.name || property.primary_agent.phone || property.primary_agent.whatsapp)) {
         message += '👤 *Primary Agent:*\n';
-        if (property.primaryAgent.name) message += `Name: ${property.primaryAgent.name}\n`;
-        if (property.primaryAgent.phone) message += `📞 Phone: ${property.primaryAgent.phone}\n`;
-        if (property.primaryAgent.whatsapp) message += `💬 WhatsApp: ${property.primaryAgent.whatsapp}\n`;
+        if (property.primary_agent.name) message += `Name: ${property.primary_agent.name}\n`;
+        if (property.primary_agent.phone) message += `📞 Phone: ${property.primary_agent.phone}\n`;
+        if (property.primary_agent.whatsapp) message += `💬 WhatsApp: ${property.primary_agent.whatsapp}\n`;
       }
       
-      if (shareOptions.agents && property.subAgents && property.subAgents.length > 0) {
-        property.subAgents.forEach((agent, index) => {
+      if (shareOptions.agents && property.sub_agents && property.sub_agents.length > 0) {
+        property.sub_agents.forEach((agent, index) => {
           if (agent.name || agent.phone || agent.whatsapp) {
             message += `\n👥 *Sub Agent ${index + 1}:*\n`;
             if (agent.name) message += `Name: ${agent.name}\n`;
@@ -735,7 +646,6 @@ const PropertyManager = () => {
     const whatsappUrl = `https://wa.me/?text=${encodedMessage}`;
     
     window.open(whatsappUrl, '_blank');
-    setUploading(false);
     setShowShareModal(false);
   };
 
@@ -756,12 +666,41 @@ const PropertyManager = () => {
 
   const featuredProperties = filteredProperties.filter(p => p.featured);
 
-  // NEW: Format file size
   const formatFileSize = (bytes) => {
+    if (!bytes) return '0 B';
     if (bytes < 1024) return bytes + ' B';
     else if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
     else return (bytes / 1048576).toFixed(1) + ' MB';
   };
+
+  if (loading && properties.length === 0) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <Loader2 className="w-12 h-12 text-emerald-600 animate-spin mx-auto mb-4" />
+          <p className="text-gray-600">Loading properties...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error && properties.length === 0) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-gray-50">
+        <div className="text-center max-w-md">
+          <AlertCircle className="w-12 h-12 text-red-600 mx-auto mb-4" />
+          <p className="text-gray-800 font-semibold mb-2">Connection Error</p>
+          <p className="text-gray-600 mb-4">{error}</p>
+          <button 
+            onClick={loadProperties}
+            className="bg-emerald-600 text-white px-6 py-2 rounded-lg hover:bg-emerald-700"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen bg-gray-50">
@@ -813,7 +752,7 @@ const PropertyManager = () => {
           </nav>
         </div>
 
-        <div className="p-4 border-t border-gray-200 space-y-2">
+        <div className="p-4 border-t border-gray-200 space-y-3">
           <div className="flex items-center gap-2 text-sm text-gray-600">
             <Phone className="w-4 h-4" />
             <span>(555) 123-4567</span>
@@ -822,6 +761,19 @@ const PropertyManager = () => {
             <span className="text-lg">✉</span>
             <span>info@premiumhomes.com</span>
           </div>
+          
+          {/* Logout Button */}
+          <button
+            onClick={() => {
+              if (window.confirm('Are you sure you want to logout?')) {
+                logout();
+              }
+            }}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors mt-3"
+          >
+            <LogOut className="w-4 h-4" />
+            <span className="font-medium">Logout</span>
+          </button>
         </div>
       </div>
 
@@ -899,6 +851,14 @@ const PropertyManager = () => {
                 <div className="text-center py-16 bg-white rounded-lg">
                   <Home className="w-16 h-16 text-gray-300 mx-auto mb-4" />
                   <p className="text-gray-500 text-lg">No properties found</p>
+                  {searchTerm && (
+                    <button
+                      onClick={() => setSearchTerm('')}
+                      className="mt-4 text-emerald-600 hover:text-emerald-700"
+                    >
+                      Clear search
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1370,23 +1330,39 @@ const PropertyManager = () => {
                   />
                   {formData.images.length > 0 && (
                     <div className="grid grid-cols-5 gap-2 mt-3">
-                      {formData.images.map((img, index) => (
-                        <div key={index} className="relative">
-                          <img src={img} alt={`Property ${index + 1}`} className="w-full h-20 object-cover rounded" />
-                          <button
-                            type="button"
-                            onClick={() => removeImage(index)}
-                            className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ))}
+                      {formData.images.map((img, index) => {
+                        // Check if it's an existing file (object with url) or new file (base64 string)
+                        const imageUrl = typeof img === 'object' && img.url 
+                          ? img.url 
+                          : img; // base64 string
+                        
+                        return (
+                          <div key={index} className="relative">
+                            <img 
+                              src={imageUrl} 
+                              alt={`Property ${index + 1}`} 
+                              className="w-full h-20 object-cover rounded" 
+                            />
+                            <button
+                              type="button"
+                              onClick={() => removeImage(index)}
+                              className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                            {typeof img === 'object' && img.url && (
+                              <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-50 text-white text-xs px-1 py-0.5 text-center">
+                                Existing
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
 
-                {/* NEW: Property Videos */}
+                {/* Property Videos */}
                 <div className="col-span-2">
                   <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-2">
                     <Video className="w-4 h-4" />
@@ -1402,29 +1378,39 @@ const PropertyManager = () => {
                   <p className="text-xs text-gray-500 mt-1">Supported formats: MP4, MOV, AVI, etc.</p>
                   {formData.videos.length > 0 && (
                     <div className="space-y-2 mt-3">
-                      {formData.videos.map((video, index) => (
-                        <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                          <div className="flex items-center gap-3">
-                            <Video className="w-5 h-5 text-blue-600" />
-                            <div>
-                              <p className="text-sm font-medium text-gray-700">{video.name}</p>
-                              <p className="text-xs text-gray-500">{formatFileSize(video.size)}</p>
+                      {formData.videos.map((video, index) => {
+                        const isExisting = typeof video === 'object' && video.url;
+                        const videoName = isExisting ? video.fileName : video.name;
+                        const videoSize = isExisting ? video.size : video.size;
+                        
+                        return (
+                          <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                            <div className="flex items-center gap-3">
+                              <Video className="w-5 h-5 text-blue-600" />
+                              <div>
+                                <p className="text-sm font-medium text-gray-700">{videoName}</p>
+                                <p className="text-xs text-gray-500">
+                                  {formatFileSize(videoSize)}
+                                  {isExisting && <span className="ml-2 text-emerald-600">• Existing</span>}
+                                  {!isExisting && <span className="ml-2 text-blue-600">• New</span>}
+                                </p>
+                              </div>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => removeVideo(index)}
+                              className="text-red-500 hover:text-red-700"
+                            >
+                              <X className="w-5 h-5" />
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => removeVideo(index)}
-                            className="text-red-500 hover:text-red-700"
-                          >
-                            <X className="w-5 h-5" />
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
 
-                {/* NEW: Property PDFs */}
+                {/* Property PDFs */}
                 <div className="col-span-2">
                   <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-2">
                     <FileText className="w-4 h-4" />
@@ -1440,24 +1426,34 @@ const PropertyManager = () => {
                   <p className="text-xs text-gray-500 mt-1">Floor plans, brochures, legal documents, etc.</p>
                   {formData.pdfs.length > 0 && (
                     <div className="space-y-2 mt-3">
-                      {formData.pdfs.map((pdf, index) => (
-                        <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                          <div className="flex items-center gap-3">
-                            <FileText className="w-5 h-5 text-red-600" />
-                            <div>
-                              <p className="text-sm font-medium text-gray-700">{pdf.name}</p>
-                              <p className="text-xs text-gray-500">{formatFileSize(pdf.size)}</p>
+                      {formData.pdfs.map((pdf, index) => {
+                        const isExisting = typeof pdf === 'object' && pdf.url;
+                        const pdfName = isExisting ? pdf.fileName : pdf.name;
+                        const pdfSize = isExisting ? pdf.size : pdf.size;
+                        
+                        return (
+                          <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                            <div className="flex items-center gap-3">
+                              <FileText className="w-5 h-5 text-red-600" />
+                              <div>
+                                <p className="text-sm font-medium text-gray-700">{pdfName}</p>
+                                <p className="text-xs text-gray-500">
+                                  {formatFileSize(pdfSize)}
+                                  {isExisting && <span className="ml-2 text-emerald-600">• Existing</span>}
+                                  {!isExisting && <span className="ml-2 text-blue-600">• New</span>}
+                                </p>
+                              </div>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => removePDF(index)}
+                              className="text-red-500 hover:text-red-700"
+                            >
+                              <X className="w-5 h-5" />
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => removePDF(index)}
-                            className="text-red-500 hover:text-red-700"
-                          >
-                            <X className="w-5 h-5" />
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1692,16 +1688,17 @@ const PropertyManager = () => {
           </div>
         </div>
       )}
-    </div>
+          </div>
   );
 };
 
+// PropertyCard Component
 const PropertyCard = ({ property, onView, featured = false }) => {
   return (
     <div className="bg-white rounded-lg overflow-hidden shadow-sm hover:shadow-lg transition-shadow cursor-pointer border border-gray-200" onClick={() => onView(property)}>
       <div className="relative h-56">
-        {property.images.length > 0 ? (
-          <img src={property.images[0]} alt={property.name} className="w-full h-full object-cover" />
+        {property.images && property.images.length > 0 ? (
+          <img src={property.images[0].url || property.images[0]} alt={property.name} className="w-full h-full object-cover" />
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-gray-200 to-gray-300 flex items-center justify-center">
             <Home className="w-16 h-16 text-gray-400" />
@@ -1716,12 +1713,11 @@ const PropertyCard = ({ property, onView, featured = false }) => {
         <div className="absolute top-3 right-3 bg-blue-500 text-white px-3 py-1 rounded-full text-xs font-semibold">
           For Sale
         </div>
-        {property.images.length > 1 && (
+        {property.images && property.images.length > 1 && (
           <div className="absolute bottom-3 right-3 bg-black bg-opacity-70 text-white px-2 py-1 rounded text-xs">
             +{property.images.length - 1} more
           </div>
         )}
-        {/* NEW: Show media indicators */}
         <div className="absolute bottom-3 left-3 flex gap-2">
           {property.videos?.length > 0 && (
             <div className="bg-black bg-opacity-70 text-white px-2 py-1 rounded text-xs flex items-center gap-1">
@@ -1753,14 +1749,14 @@ const PropertyCard = ({ property, onView, featured = false }) => {
         </div>
 
         <div className="text-2xl font-bold text-emerald-600 mb-3">
-          {property.priceDisplay || `${property.price}`}
+          {property.price_display || property.priceDisplay}
         </div>
 
         <div className="flex items-center gap-4 text-sm text-gray-600 mb-3">
-          {property.bhkType && (
+          {property.bhk_type && (
             <div className="flex items-center gap-1">
               <Bed className="w-4 h-4" />
-              <span>{property.bhkType}</span>
+              <span>{property.bhk_type}</span>
             </div>
           )}
           {property.bathrooms && (
@@ -1771,13 +1767,13 @@ const PropertyCard = ({ property, onView, featured = false }) => {
           )}
           <div className="flex items-center gap-1">
             <Maximize2 className="w-4 h-4" />
-            <span>{property.areaDisplay || `${property.area} sq ft`}</span>
+            <span>{property.area_display || property.areaDisplay || `${property.area} sq ft`}</span>
           </div>
         </div>
 
         <div className="pt-3 border-t border-gray-100">
           <span className="inline-block px-2 py-1 bg-gray-100 text-gray-700 text-xs rounded">
-            {property.subType}
+            {property.sub_type || property.subType}
           </span>
         </div>
 
@@ -1789,12 +1785,12 @@ const PropertyCard = ({ property, onView, featured = false }) => {
   );
 };
 
+// PropertyDetails Component
 const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploading, formatFileSize }) => {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Header */}
       <div className="bg-white border-b border-gray-200 px-8 py-4">
         <div className="flex items-center justify-between">
           <button 
@@ -1809,7 +1805,7 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
               <Heart className="w-5 h-5 text-gray-600" />
             </button>
             <button 
-              onClick={() => openShareModal(property)}
+              onClick={() => onShare(property)}
               disabled={uploading}
               className="flex items-center gap-2 bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-colors disabled:bg-gray-400"
             >
@@ -1822,14 +1818,13 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
 
       <div className="max-w-7xl mx-auto p-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Left Column - Main Content */}
           <div className="lg:col-span-2 space-y-6">
             {/* Image Gallery */}
-            {property.images.length > 0 && (
+            {property.images && property.images.length > 0 && (
               <div className="bg-white rounded-lg overflow-hidden">
                 <div className="relative h-96 bg-gray-200">
                   <img 
-                    src={property.images[currentImageIndex]} 
+                    src={property.images[currentImageIndex].url || property.images[currentImageIndex]} 
                     alt={property.name}
                     className="w-full h-full object-cover"
                   />
@@ -1844,7 +1839,7 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
                           currentImageIndex === index ? 'border-emerald-500' : 'border-transparent'
                         }`}
                       >
-                        <img src={img} alt={`Thumbnail ${index + 1}`} className="w-full h-full object-cover" />
+                        <img src={img.url || img} alt={`Thumbnail ${index + 1}`} className="w-full h-full object-cover" />
                       </button>
                     ))}
                   </div>
@@ -1873,13 +1868,13 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
               </div>
 
               <div className="text-4xl font-bold text-emerald-600 mb-6">
-                {property.priceDisplay || `${property.price}`}
+                {property.price_display || property.priceDisplay}
               </div>
 
               <div className="flex gap-6 py-4 border-y border-gray-200 mb-6">
-                {property.bhkType && (
+                {property.bhk_type && (
                   <div className="text-center">
-                    <div className="text-2xl font-bold text-gray-800">{property.bhkType}</div>
+                    <div className="text-2xl font-bold text-gray-800">{property.bhk_type}</div>
                     <div className="text-sm text-gray-500">Configuration</div>
                   </div>
                 )}
@@ -1891,13 +1886,13 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
                 )}
                 <div className="text-center">
                   <div className="text-2xl font-bold text-gray-800">
-                    {property.areaDisplay || `${property.area} sq ft`}
+                    {property.area_display || property.areaDisplay || `${property.area} sq ft`}
                   </div>
                   <div className="text-sm text-gray-500">Area</div>
                 </div>
               </div>
 
-              {/* NEW: Property Dimensions Display */}
+              {/* Dimensions */}
               {property.dimensions && (property.dimensions.length || property.dimensions.width || property.dimensions.height) && (
                 <div className="mb-6 p-4 bg-gray-50 rounded-lg">
                   <h3 className="text-lg font-bold text-gray-800 mb-2 flex items-center gap-2">
@@ -1933,7 +1928,7 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
                 <p className="text-gray-600 leading-relaxed">{property.description}</p>
               </div>
 
-              {/* Features & Amenities */}
+              {/* Amenities */}
               {property.amenities && property.amenities.length > 0 && (
                 <div className="mb-6">
                   <h2 className="text-xl font-bold text-gray-800 mb-3">Features & Amenities</h2>
@@ -1948,7 +1943,7 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
                 </div>
               )}
 
-              {/* NEW: Videos Section */}
+              {/* Videos */}
               {property.videos && property.videos.length > 0 && (
                 <div className="mb-6">
                   <h2 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
@@ -1964,16 +1959,17 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
                               <Video className="w-6 h-6 text-blue-600" />
                             </div>
                             <div>
-                              <p className="font-medium text-gray-800">{video.name}</p>
+                              <p className="font-medium text-gray-800">{video.fileName || video.name || `Video ${index + 1}`}</p>
                               <p className="text-sm text-gray-500">{formatFileSize(video.size)}</p>
                             </div>
                           </div>
                           <a
-                            href={video.data}
-                            download={video.name}
+                            href={video.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="text-blue-600 hover:text-blue-700 font-medium text-sm"
                           >
-                            Download
+                            View
                           </a>
                         </div>
                       </div>
@@ -1982,7 +1978,7 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
                 </div>
               )}
 
-              {/* NEW: PDFs Section */}
+              {/* PDFs */}
               {property.pdfs && property.pdfs.length > 0 && (
                 <div className="mb-6">
                   <h2 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
@@ -1998,13 +1994,14 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
                               <FileText className="w-6 h-6 text-red-600" />
                             </div>
                             <div>
-                              <p className="font-medium text-gray-800">{pdf.name}</p>
+                              <p className="font-medium text-gray-800">{pdf.fileName || pdf.name || `Document ${index + 1}`}</p>
                               <p className="text-sm text-gray-500">{formatFileSize(pdf.size)}</p>
                             </div>
                           </div>
                           <a
-                            href={pdf.data}
-                            download={pdf.name}
+                            href={pdf.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="text-red-600 hover:text-red-700 font-medium text-sm"
                           >
                             Download
@@ -2022,7 +2019,7 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <span className="text-gray-500">Property Type:</span>
-                    <div className="font-semibold text-gray-800">{property.subType}</div>
+                    <div className="font-semibold text-gray-800">{property.sub_type || property.subType}</div>
                   </div>
                   <div>
                     <span className="text-gray-500">Status:</span>
@@ -2065,29 +2062,29 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
               <h3 className="text-xl font-bold text-gray-800 mb-4">Contact Information</h3>
               
               {/* Primary Agent */}
-              {property.primaryAgent && (property.primaryAgent.name || property.primaryAgent.phone || property.primaryAgent.whatsapp) && (
+              {property.primary_agent && (property.primary_agent.name || property.primary_agent.phone || property.primary_agent.whatsapp) && (
                 <div className="mb-6">
                   <h4 className="font-semibold text-gray-700 mb-3 flex items-center gap-2">
                     <Phone className="w-4 h-4 text-emerald-600" />
                     Primary Agent
                   </h4>
                   <div className="space-y-2">
-                    {property.primaryAgent.name && (
+                    {property.primary_agent.name && (
                       <div className="text-sm">
                         <span className="text-gray-500">Name:</span>
-                        <p className="font-medium text-gray-800">{property.primaryAgent.name}</p>
+                        <p className="font-medium text-gray-800">{property.primary_agent.name}</p>
                       </div>
                     )}
-                    {property.primaryAgent.phone && (
+                    {property.primary_agent.phone && (
                       <div className="text-sm">
                         <span className="text-gray-500">Phone:</span>
-                        <p className="font-medium text-gray-800">{property.primaryAgent.phone}</p>
+                        <p className="font-medium text-gray-800">{property.primary_agent.phone}</p>
                       </div>
                     )}
-                    {property.primaryAgent.whatsapp && (
+                    {property.primary_agent.whatsapp && (
                       <div className="text-sm">
                         <span className="text-gray-500">WhatsApp:</span>
-                        <p className="font-medium text-gray-800">{property.primaryAgent.whatsapp}</p>
+                        <p className="font-medium text-gray-800">{property.primary_agent.whatsapp}</p>
                       </div>
                     )}
                   </div>
@@ -2095,23 +2092,17 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
               )}
 
               {/* Sub Agents */}
-              {property.subAgents && property.subAgents.length > 0 && (
+              {property.sub_agents && property.sub_agents.length > 0 && (
                 <div className="mb-6">
                   <h4 className="font-semibold text-gray-700 mb-3">Sub Agents</h4>
-                  {property.subAgents.map((agent, index) => (
+                  {property.sub_agents.map((agent, index) => (
                     agent.name || agent.phone || agent.whatsapp ? (
                       <div key={index} className="mb-4 p-3 bg-gray-50 rounded-lg">
                         <p className="text-xs text-gray-500 mb-2">Agent {index + 1}</p>
                         <div className="space-y-1">
-                          {agent.name && (
-                            <p className="text-sm font-medium text-gray-800">{agent.name}</p>
-                          )}
-                          {agent.phone && (
-                            <p className="text-sm text-gray-600">📞 {agent.phone}</p>
-                          )}
-                          {agent.whatsapp && (
-                            <p className="text-sm text-gray-600">💬 {agent.whatsapp}</p>
-                          )}
+                          {agent.name && <p className="text-sm font-medium text-gray-800">{agent.name}</p>}
+                          {agent.phone && <p className="text-sm text-gray-600">📞 {agent.phone}</p>}
+                          {agent.whatsapp && <p className="text-sm text-gray-600">💬 {agent.whatsapp}</p>}
                         </div>
                       </div>
                     ) : null
@@ -2160,7 +2151,7 @@ const PropertyDetails = ({ property, onBack, onEdit, onDelete, onShare, uploadin
                 Contact Agent
               </button>
 
-              {/* NEW: Media Summary */}
+              {/* Media Summary */}
               <div className="mt-6 pt-6 border-t border-gray-200">
                 <h4 className="font-semibold text-gray-800 mb-3">Media</h4>
                 <div className="space-y-2 text-sm text-gray-600">
